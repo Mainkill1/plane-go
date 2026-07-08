@@ -92,7 +92,8 @@ func (s *Server) createAttachment(w http.ResponseWriter, r *http.Request, issueI
 		return
 	}
 	if request.Size > s.storage.withDefaults().FileSizeLimit {
-		request.Size = s.storage.withDefaults().FileSizeLimit
+		writeError(w, http.StatusBadRequest, "file_too_large", "file size exceeds the configured limit")
+		return
 	}
 	if !s.allowedAttachmentType(request.Type) {
 		writeError(w, http.StatusBadRequest, "invalid_file_type", "file type is not allowed")
@@ -102,7 +103,7 @@ func (s *Server) createAttachment(w http.ResponseWriter, r *http.Request, issueI
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, workspaceID, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, workspaceID, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -143,7 +144,7 @@ func (s *Server) confirmAttachmentUpload(w http.ResponseWriter, r *http.Request,
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -189,7 +190,7 @@ func (s *Server) deleteAttachment(w http.ResponseWriter, r *http.Request, issueI
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}

@@ -69,11 +69,15 @@ func (s *Server) createWorkItem(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := s.authenticate(ctx, r, request.WorkspaceID)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication failed")
 		return
 	}
 
-	allowed, err := s.store.CanAccessProject(ctx, userID, request.WorkspaceID, request.ProjectID)
+	if !s.validateMutationCSRF(w, r) {
+		return
+	}
+
+	allowed, err := s.store.CanWriteProject(ctx, userID, request.WorkspaceID, request.ProjectID)
 	if err != nil {
 		s.logger.Error("permission check failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "permission_check_failed", "could not verify project access")
@@ -134,11 +138,15 @@ func (s *Server) updateWorkItem(w http.ResponseWriter, r *http.Request, id strin
 
 	userID, err := s.authenticate(ctx, r, workspaceID)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication failed")
 		return
 	}
 
-	allowed, err := s.store.CanAccessProject(ctx, userID, workspaceID, projectID)
+	if !s.validateMutationCSRF(w, r) {
+		return
+	}
+
+	allowed, err := s.store.CanWriteProject(ctx, userID, workspaceID, projectID)
 	if err != nil {
 		s.logger.Error("permission check failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "permission_check_failed", "could not verify project access")
@@ -193,11 +201,15 @@ func (s *Server) deleteWorkItem(w http.ResponseWriter, r *http.Request, id strin
 
 	userID, err := s.authenticate(ctx, r, workspaceID)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication failed")
 		return
 	}
 
-	allowed, err := s.store.CanAccessProject(ctx, userID, workspaceID, projectID)
+	if !s.validateMutationCSRF(w, r) {
+		return
+	}
+
+	allowed, err := s.store.CanWriteProject(ctx, userID, workspaceID, projectID)
 	if err != nil {
 		s.logger.Error("permission check failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "permission_check_failed", "could not verify project access")
@@ -221,5 +233,5 @@ func writeMutationError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", "work item was not found")
 		return
 	}
-	writeError(w, http.StatusBadRequest, "mutation_failed", err.Error())
+	writeError(w, http.StatusBadRequest, "mutation_failed", "mutation could not be applied")
 }

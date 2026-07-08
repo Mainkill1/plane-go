@@ -25,8 +25,8 @@ All feature branches start from `integration/go-conversion` and open PRs back to
 | `#3` | `feature/eng-2026-018-go-work-item-api` | Go API | v2 work-item API completion |
 | `#4` | `feature/eng-2026-018-read-models` | data | projections, migrations, indexes, backfill |
 | `#5` | `feature/eng-2026-018-worker-outbox` | workers | outbox, queue split, retries, side effects |
-| `#6` | `feature/eng-2026-018-web-v2-routing` | frontend | service routing to Go v2 endpoints |
-| `#7` | `feature/eng-2026-018-auth-compat` | auth bridge | Django/Go session, token, permission boundary |
+| `#6` | `feature/eng-2026-018-auth-compat` | auth bridge | Django/Go session, token, permission boundary |
+| `#7` | `feature/eng-2026-018-web-v2-routing` | frontend | service routing to Go v2 endpoints |
 | `#8` | `feature/eng-2026-018-diagnostics` | diagnostics | build checks, smoke diagnostics, milestone validation |
 
 ## Conflict Rules

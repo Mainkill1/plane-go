@@ -91,7 +91,7 @@ func (s *Server) createIssueReaction(w http.ResponseWriter, r *http.Request, iss
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -113,7 +113,7 @@ func (s *Server) deleteIssueReaction(w http.ResponseWriter, r *http.Request, iss
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -158,7 +158,7 @@ func (s *Server) createCommentReaction(w http.ResponseWriter, r *http.Request, i
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -181,7 +181,7 @@ func (s *Server) deleteCommentReaction(w http.ResponseWriter, r *http.Request, i
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}

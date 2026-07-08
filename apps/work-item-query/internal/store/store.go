@@ -171,6 +171,43 @@ func (s *Store) CanAccessProject(ctx context.Context, userID, workspaceID, proje
 	return allowed, err
 }
 
+func (s *Store) CanWriteProject(ctx context.Context, userID, workspaceID, projectID string) (bool, error) {
+	var allowed bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM project_members pm
+			WHERE pm.member_id = $1::uuid
+				AND pm.workspace_id = $2::uuid
+				AND pm.project_id = $3::uuid
+				AND pm.is_active = true
+				AND pm.deleted_at IS NULL
+				AND pm.role >= 15
+		)
+		OR (
+			EXISTS (
+				SELECT 1
+				FROM project_members pm
+				WHERE pm.member_id = $1::uuid
+					AND pm.workspace_id = $2::uuid
+					AND pm.project_id = $3::uuid
+					AND pm.is_active = true
+					AND pm.deleted_at IS NULL
+			)
+			AND EXISTS (
+				SELECT 1
+				FROM workspace_members wm
+				WHERE wm.member_id = $1::uuid
+					AND wm.workspace_id = $2::uuid
+					AND wm.is_active = true
+					AND wm.deleted_at IS NULL
+					AND wm.role >= 20
+			)
+		)
+	`, userID, workspaceID, projectID).Scan(&allowed)
+	return allowed, err
+}
+
 func (s *Store) WorkItemScope(ctx context.Context, id string) (workspaceID string, projectID string, err error) {
 	err = s.pool.QueryRow(ctx, `
 		SELECT workspace_id::text, project_id::text

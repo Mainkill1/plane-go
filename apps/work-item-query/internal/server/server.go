@@ -41,6 +41,7 @@ type workItemStore interface {
 	Ping(ctx context.Context) error
 	APIUserID(ctx context.Context, token, workspaceID string) (string, error)
 	CanAccessProject(ctx context.Context, userID, workspaceID, projectID string) (bool, error)
+	CanWriteProject(ctx context.Context, userID, workspaceID, projectID string) (bool, error)
 	WorkItemScope(ctx context.Context, id string) (workspaceID string, projectID string, err error)
 	GetWorkItem(ctx context.Context, id string) (*store.WorkItem, error)
 	ListWorkItems(ctx context.Context, q store.ListQuery) (store.ListResult, error)
@@ -106,7 +107,8 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	if err := s.store.Ping(ctx); err != nil {
-		writeError(w, http.StatusServiceUnavailable, "database_unavailable", err.Error())
+		s.logger.Error("database readiness check failed", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "database_unavailable", "database is unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
@@ -186,7 +188,7 @@ func (s *Server) workItemBoard(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := s.authenticate(ctx, r, workspaceID)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication failed")
 		return
 	}
 
@@ -229,7 +231,8 @@ func (s *Server) workItemBoard(w http.ResponseWriter, r *http.Request) {
 		LimitPerGroup: pageLimit(params.Get("limit_per_group"), s.defaultPageSize, s.maxPageSize),
 	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "query_failed", err.Error())
+		s.logger.Error("board query failed", "error", err)
+		writeError(w, http.StatusBadRequest, "query_failed", "could not query work items")
 		return
 	}
 
@@ -250,7 +253,7 @@ func (s *Server) listWorkItems(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := s.authenticate(ctx, r, workspaceID)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication failed")
 		return
 	}
 
@@ -295,7 +298,8 @@ func (s *Server) listWorkItems(w http.ResponseWriter, r *http.Request) {
 		Cursor:         cursor,
 	})
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "query_failed", err.Error())
+		s.logger.Error("work item list query failed", "error", err)
+		writeError(w, http.StatusBadRequest, "query_failed", "could not query work items")
 		return
 	}
 
@@ -323,7 +327,7 @@ func (s *Server) getWorkItem(w http.ResponseWriter, r *http.Request, id string) 
 
 	userID, err := s.authenticate(ctx, r, workspaceID)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication failed")
 		return
 	}
 
@@ -391,6 +395,29 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request, workspaceID 
 		return "", errors.New("session response did not include a user id")
 	}
 	return body.ID, nil
+}
+
+func (s *Server) validateMutationCSRF(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("X-Api-Key") != "" {
+		return true
+	}
+
+	headerToken := r.Header.Get("X-CSRFToken")
+	if headerToken == "" {
+		headerToken = r.Header.Get("X-CSRF-Token")
+	}
+	if headerToken == "" {
+		writeError(w, http.StatusForbidden, "csrf_required", "CSRF token is required")
+		return false
+	}
+
+	cookie, err := r.Cookie("csrftoken")
+	if err != nil || cookie.Value == "" || headerToken != cookie.Value {
+		writeError(w, http.StatusForbidden, "csrf_failed", "CSRF token is invalid")
+		return false
+	}
+
+	return true
 }
 
 func pageLimit(raw string, fallback, maxValue int) int {

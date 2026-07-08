@@ -47,6 +47,14 @@ def django_client():
     return client
 
 
+@pytest.fixture(autouse=True)
+def clear_auth_throttle_cache():
+    """Keep per-IP authentication throttle state isolated between tests."""
+    cache.clear()
+    yield
+    cache.clear()
+
+
 @pytest.mark.contract
 class TestMagicLinkGenerate:
     """Test magic link generation functionality"""

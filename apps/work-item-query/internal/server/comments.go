@@ -91,7 +91,7 @@ func (s *Server) createComment(w http.ResponseWriter, r *http.Request, issueID s
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -123,7 +123,7 @@ func (s *Server) updateComment(w http.ResponseWriter, r *http.Request, issueID s
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -149,7 +149,7 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request, issueID s
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -163,6 +163,14 @@ func (s *Server) deleteComment(w http.ResponseWriter, r *http.Request, issueID s
 }
 
 func (s *Server) authorizeWorkItem(ctx context.Context, w http.ResponseWriter, r *http.Request, issueID string) (string, string, bool) {
+	return s.authorizeWorkItemAccess(ctx, w, r, issueID, false)
+}
+
+func (s *Server) authorizeWorkItemWrite(ctx context.Context, w http.ResponseWriter, r *http.Request, issueID string) (string, string, bool) {
+	return s.authorizeWorkItemAccess(ctx, w, r, issueID, true)
+}
+
+func (s *Server) authorizeWorkItemAccess(ctx context.Context, w http.ResponseWriter, r *http.Request, issueID string, write bool) (string, string, bool) {
 	workspaceID, projectID, err := s.store.WorkItemScope(ctx, issueID)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "work item was not found")
@@ -176,11 +184,20 @@ func (s *Server) authorizeWorkItem(ctx context.Context, w http.ResponseWriter, r
 
 	userID, err := s.authenticate(ctx, r, workspaceID)
 	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", err.Error())
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication failed")
 		return "", "", false
 	}
 
-	allowed, err := s.store.CanAccessProject(ctx, userID, workspaceID, projectID)
+	if write && !s.validateMutationCSRF(w, r) {
+		return "", "", false
+	}
+
+	var allowed bool
+	if write {
+		allowed, err = s.store.CanWriteProject(ctx, userID, workspaceID, projectID)
+	} else {
+		allowed, err = s.store.CanAccessProject(ctx, userID, workspaceID, projectID)
+	}
 	if err != nil {
 		s.logger.Error("permission check failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "permission_check_failed", "could not verify project access")

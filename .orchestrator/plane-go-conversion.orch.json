@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "orchestrator_id": "plane-go-conversion",
+  "project": "Plane-DeepDive-Go",
+  "repo": "main/Plane-DeepDive-Go",
+  "forgejo_url": "http://127.0.0.1:3001/main/Plane-DeepDive-Go",
+  "cwd": "/home/main/src/Plane-DeepDive",
+  "model": "gpt-5.5",
+  "reasoning_effort": "medium",
+  "agent_type": "worker",
+  "poll_interval_seconds": 15,
+  "max_parallel_agents": 6,
+  "backend": "multi_agent_v1",
+  "fallback_backend": {
+    "type": "codex_exec",
+    "command_template": "codex exec -m gpt-5.5 -c model_reasoning_effort=\"medium\" -s workspace-write -C /home/main/src/Plane-DeepDive --skip-git-repo-check -"
+  },
+  "git_command_prefix": "GIT_DIR=.repo/meta2 GIT_WORK_TREE=/home/main/src/Plane-DeepDive git",
+  "integration_branch": "integration/go-conversion",
+  "main_branch": "main",
+  "state_file": ".orchestrator/plane-go-conversion.state.json",
+  "log_file": ".orchestrator/plane-go-conversion.log.md",
+  "runbook_file": ".orchestrator/ORCHESTRATOR_RUNBOOK.md",
+  "parent_issue": 1,
+  "global_limits": [
+    "Keep prompts short and do not load broad repo context unless needed.",
+    "Work only on the assigned branch and owned subsystem.",
+    "Do not revert other agents' work.",
+    "Open or update only the assigned Forgejo PR.",
+    "Do not report complete unless the assigned acceptance criteria are satisfied and any remaining correctness gap is non-blocking.",
+    "Use the temporary toolchains before claiming a blocker: Go at /tmp/plane-tools/go/bin and Node at /tmp/plane-tools/node-v22.18.0-linux-x64/bin.",
+    "Use Corepack with Node 22 for pnpm: PATH=/tmp/plane-tools/node-v22.18.0-linux-x64/bin:$PATH COREPACK_HOME=/tmp/plane-corepack corepack pnpm ...",
+    "If a known correctness, auth, integration, or response-shape gap remains in owned scope, report partial instead of complete.",
+    "Every PR must include diagnostics run, skipped tests, exact blocker details, and merge-readiness notes.",
+    "Use Forgejo issue and PR as the coordination source of truth.",
+    "Use the special git command prefix because .git is a read-only mount in this workspace.",
+    "No dependency caches, generated build folders, local secrets, or local Git metadata may be committed."
+  ],
+  "worker_final_response_format": [
+    "STATUS: complete | partial | blocked",
+    "BRANCH:",
+    "ISSUE:",
+    "PR:",
+    "CHANGED PATHS:",
+    "BUILD/DIAGNOSTICS RUN:",
+    "SKIPPED TESTS:",
+    "KNOWN RISKS:",
+    "MERGE READINESS:",
+    "NEXT ACTION:"
+  ],
+  "agents": [
+    {
+      "key": "go_api",
+      "display_name": "Go Work Item API",
+      "issue": 3,
+      "pr": 10,
+      "branch": "feature/eng-2026-018-go-work-item-api",
+      "target": "integration/go-conversion",
+      "owned_paths": [
+        "apps/work-item-query/internal/server/mutations.go",
+        "apps/work-item-query/internal/server/server_test.go"
+      ],
+      "task": "Make the Go work-item API branch merge-ready for normal work-item create, update, delete, list, detail, and comment flow boundaries. Verify unsupported epic surfaces are explicitly rejected or safely left on legacy routes. Re-check current branch diff against integration/go-conversion and fix any missing acceptance coverage in owned files.",
+      "build_gate": "PATH=/tmp/plane-tools/go/bin:$PATH GOPATH=/tmp/plane-gopath GOCACHE=/tmp/plane-gocache go test ./... from apps/work-item-query and PATH=/tmp/plane-tools/go/bin:$PATH gofmt -l ."
+    },
+    {
+      "key": "read_models",
+      "display_name": "PostgreSQL Read Models",
+      "issue": 4,
+      "pr": 11,
+      "branch": "feature/eng-2026-018-read-models",
+      "target": "integration/go-conversion",
+      "owned_paths": [
+        "apps/api/plane/db",
+        "apps/api/plane/db/migrations",
+        "apps/api/plane/db/management"
+      ],
+      "task": "Make the read-model branch merge-ready. Verify migration safety, trigger correctness, stale-row/backfill diagnostics, and PostgreSQL-only behavior. Re-check current branch diff against integration/go-conversion and fix any missing owned-scope acceptance criteria.",
+      "build_gate": "python3 -m compileall -q apps/api/plane plus Django migration/backfill dry-run where env permits, otherwise exact blocker and what remains unvalidated"
+    },
+    {
+      "key": "workers",
+      "display_name": "Worker Outbox",
+      "issue": 5,
+      "pr": 12,
+      "branch": "feature/eng-2026-018-worker-outbox",
+      "target": "integration/go-conversion",
+      "owned_paths": [
+        "apps/work-item-query/internal/store/dispatcher.go",
+        "apps/api/plane/bgtasks",
+        "docker-compose.yml"
+      ],
+      "task": "Make the worker outbox branch merge-ready. Verify dispatcher retry/backoff, webhook logging, side-effect isolation, and worker topology assumptions in owned paths. Re-check current branch diff against integration/go-conversion and fix any missing owned-scope acceptance criteria.",
+      "build_gate": "PATH=/tmp/plane-tools/go/bin:$PATH GOPATH=/tmp/plane-gopath GOCACHE=/tmp/plane-gocache go test ./... from apps/work-item-query plus python3 -m compileall -q apps/api/plane/bgtasks and tools/diagnostics/worker.sh"
+    },
+    {
+      "key": "auth_compat",
+      "display_name": "Auth Compatibility",
+      "issue": 6,
+      "pr": 14,
+      "branch": "feature/eng-2026-018-auth-compat",
+      "target": "integration/go-conversion",
+      "owned_paths": [
+        "apps/work-item-query/internal/server",
+        "apps/work-item-query/internal/store/store.go",
+        "apps/api/plane/authentication",
+        "apps/api/plane/app/permissions"
+      ],
+      "task": "Make the auth branch merge-ready. Close the remaining store-level permission gap tracked in Forgejo issue #16, then verify Django session, API token, workspace/project permission, guest, and public access boundaries. Re-check current branch diff against integration/go-conversion and treat any remaining auth correctness gap as partial, not complete.",
+      "build_gate": "PATH=/tmp/plane-tools/go/bin:$PATH GOPATH=/tmp/plane-gopath GOCACHE=/tmp/plane-gocache go test ./... from apps/work-item-query plus permission/auth diagnostics where practical"
+    },
+    {
+      "key": "frontend",
+      "display_name": "Frontend v2 Routing",
+      "issue": 7,
+      "pr": 13,
+      "branch": "feature/eng-2026-018-web-v2-routing",
+      "target": "integration/go-conversion",
+      "owned_paths": [
+        "apps/web/core/services/issue",
+        "apps/web/core/store/issue"
+      ],
+      "task": "Make the frontend v2 routing branch merge-ready. Fix grouped/list/detail/comment behavior for compact work-item endpoints, preserve epic legacy routing, and resolve the known grouped-response mismatch from the static validation. Re-check current branch diff against integration/go-conversion and treat any unresolved response-shape or routing bug as partial, not complete.",
+      "build_gate": "PATH=/tmp/plane-tools/node-v22.18.0-linux-x64/bin:$PATH COREPACK_HOME=/tmp/plane-corepack corepack pnpm turbo run check:types --filter=web and build-related checks where practical"
+    },
+    {
+      "key": "diagnostics",
+      "display_name": "Diagnostics and Milestone Validation",
+      "issue": 8,
+      "pr": 15,
+      "branch": "feature/eng-2026-018-diagnostics",
+      "target": "integration/go-conversion",
+      "owned_paths": [
+        "docs",
+        "tools"
+      ],
+      "task": "Make the diagnostics branch merge-ready. Tighten diagnostics so they reflect the stricter acceptance rules, especially integration readiness, live blockers, and false-positive completion risk. Re-check current branch diff against integration/go-conversion and fix any missing acceptance reporting.",
+      "build_gate": "tools/diagnostics/build.sh, route.sh, worker.sh, milestone.sh with exact blocker notes for skipped live checks"
+    }
+  ]
+}

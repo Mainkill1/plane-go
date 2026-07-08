@@ -58,6 +58,9 @@ func (cfg StorageConfig) validate() error {
 	if cfg.AccessKeyID == "" || cfg.SecretKey == "" || cfg.Bucket == "" {
 		return errors.New("storage access key, secret key, and bucket are required")
 	}
+	if cfg.UseMinio && strings.TrimSpace(cfg.EndpointURL) == "" {
+		return errors.New("storage endpoint url is required when minio mode is enabled")
+	}
 	return nil
 }
 
@@ -163,13 +166,6 @@ func (cfg StorageConfig) signingKey(date string) []byte {
 
 func (cfg StorageConfig) storageBaseURL(r *http.Request) string {
 	endpoint := strings.TrimRight(cfg.EndpointURL, "/")
-	if endpoint == "" && cfg.UseMinio && r != nil {
-		scheme := "http"
-		if cfg.MinioSSL || r.TLS != nil {
-			scheme = "https"
-		}
-		endpoint = scheme + "://" + r.Host
-	}
 	if endpoint != "" {
 		return endpoint + "/" + cfg.Bucket
 	}
@@ -182,13 +178,6 @@ func (cfg StorageConfig) storageBaseURL(r *http.Request) string {
 func (cfg StorageConfig) objectURLParts(r *http.Request, objectName string) (base string, canonicalURI string, err error) {
 	endpoint := strings.TrimRight(cfg.EndpointURL, "/")
 	encodedKey := encodePath(objectName)
-	if endpoint == "" && cfg.UseMinio && r != nil {
-		scheme := "http"
-		if cfg.MinioSSL || r.TLS != nil {
-			scheme = "https"
-		}
-		endpoint = scheme + "://" + r.Host
-	}
 	if endpoint != "" {
 		base = endpoint + "/" + cfg.Bucket + "/" + encodedKey
 		canonicalURI = "/" + uriEncode(cfg.Bucket) + "/" + encodedKey

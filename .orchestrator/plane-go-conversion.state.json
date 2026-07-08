@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "orchestrator_id": "plane-go-conversion",
+  "status": "strict-rerun-complete",
+  "last_updated": "2026-07-07T22:42:52-07:00",
+  "controller": {
+    "thread": "active",
+    "active_config": ".orchestrator/plane-go-conversion.orch.json",
+    "poll_interval_seconds": 15
+  },
+  "lanes": {
+    "go_api": {
+      "agent_id": "019f4036-47ac-7002-b71a-fccb7107aba3",
+      "status": "complete",
+      "issue": 3,
+      "pr": 10,
+      "branch": "feature/eng-2026-018-go-work-item-api",
+      "last_heartbeat": "2026-07-07T22:30:59-07:00",
+      "last_summary": "Strict rerun completed with gofmt clean, go test ./... passing, PR #10 updated, and merge-ready status in owned scope.",
+      "replacement_for": "019f4018-3eca-7f50-96e3-1a9bab8d936e"
+    },
+    "read_models": {
+      "agent_id": "019f4036-749a-7c73-83e2-ae83e64832fa",
+      "status": "complete",
+      "issue": 4,
+      "pr": 11,
+      "branch": "feature/eng-2026-018-read-models",
+      "last_heartbeat": "2026-07-07T22:42:52-07:00",
+      "last_summary": "Strict rerun validated migrations and dry-run backfill against disposable PostgreSQL, pushed branch at 3baf2aa, updated PR #11, and is merge-ready in owned scope.",
+      "replacement_for": "019f4018-59ea-73e0-9451-860d8218ba0e"
+    },
+    "workers": {
+      "agent_id": "019f4036-9fc7-78b3-a1c3-bc7e0a9079bf",
+      "status": "partial",
+      "issue": 5,
+      "pr": 12,
+      "branch": "feature/eng-2026-018-worker-outbox",
+      "last_heartbeat": "2026-07-07T22:30:59-07:00",
+      "last_summary": "Owned code verified with go test ./... and python compileall, but required tools/diagnostics/worker.sh gate is unavailable on the branch and outside owned paths.",
+      "replacement_for": "019f4018-7441-7d23-a71a-5d34825b8e23"
+    },
+    "auth_compat": {
+      "agent_id": "019f4036-cc81-7f03-b4a1-88be50c6ed70",
+      "status": "complete",
+      "issue": 6,
+      "pr": 14,
+      "branch": "feature/eng-2026-018-auth-compat",
+      "last_heartbeat": "2026-07-07T22:38:55-07:00",
+      "last_summary": "Strict rerun closed the store-level role enforcement gap from issue #16, passed go test ./..., and is merge-ready in owned scope locally, but Forgejo was unavailable for push/PR update.",
+      "replacement_for": "019f4018-8e3b-77a0-bf17-ec642231065b"
+    },
+    "frontend": {
+      "agent_id": "019f4036-fe8e-7ca0-b81a-08e9ddd76df7",
+      "status": "partial",
+      "issue": 7,
+      "pr": 13,
+      "branch": "feature/eng-2026-018-web-v2-routing",
+      "last_heartbeat": "2026-07-07T22:40:35-07:00",
+      "last_summary": "Strict rerun addressed compact/kanban routing behavior and updated PR #13 evidence, but the required web type gate remained blocked by workspace package-manager/tooling issues and an unwritable .turbo artifact.",
+      "replacement_for": "019f4018-af0a-7943-918f-67d9e0bc6472"
+    },
+    "diagnostics": {
+      "agent_id": "019f4037-239f-7360-aa87-95af9fcf82c1",
+      "status": "partial",
+      "issue": 8,
+      "pr": 15,
+      "branch": "feature/eng-2026-018-diagnostics",
+      "last_heartbeat": "2026-07-07T22:37:21-07:00",
+      "last_summary": "Strict rerun hardened diagnostics to fail loudly on missing prerequisites, but merge readiness is still blocked by missing Go/pnpm/env/database/live-run dependencies and Forgejo was unavailable for push/PR update.",
+      "replacement_for": "019f4018-c89d-76c2-beeb-de8b686cc6c3"
+    }
+  },
+  "events": [
+    {
+      "time": "2026-07-07T22:15:00-07:00",
+      "type": "spawn",
+      "details": "Spawned six worker agents for go_api, read_models, workers, auth_compat, frontend, diagnostics"
+    },
+    {
+      "time": "2026-07-07T22:02:48-07:00",
+      "type": "partial",
+      "details": "auth_compat completed partial work in agent 019f4018-8e3b-77a0-bf17-ec642231065b; follow-up required"
+    },
+    {
+      "time": "2026-07-07T22:04:00-07:00",
+      "type": "complete",
+      "details": "read_models completed in agent 019f4018-59ea-73e0-9451-860d8218ba0e"
+    },
+    {
+      "time": "2026-07-07T22:04:32-07:00",
+      "type": "complete",
+      "details": "diagnostics completed in agent 019f4018-c89d-76c2-beeb-de8b686cc6c3"
+    },
+    {
+      "time": "2026-07-07T22:04:48-07:00",
+      "type": "complete",
+      "details": "go_api and workers completed in agents 019f4018-3eca-7f50-96e3-1a9bab8d936e and 019f4018-7441-7d23-a71a-5d34825b8e23"
+    },
+    {
+      "time": "2026-07-07T22:05:59-07:00",
+      "type": "complete",
+      "details": "frontend completed in agent 019f4018-af0a-7943-918f-67d9e0bc6472"
+    },
+    {
+      "time": "2026-07-07T22:07:22-07:00",
+      "type": "followup",
+      "details": "Created Forgejo issue #16 for auth store-level role enforcement follow-up"
+    },
+    {
+      "time": "2026-07-07T22:30:59-07:00",
+      "type": "restart",
+      "details": "Controller restarted with stricter completion rules; all six lanes queued for rerun because integration and merge-readiness were not proven"
+    },
+    {
+      "time": "2026-07-07T22:30:59-07:00",
+      "type": "spawn",
+      "details": "Spawned replacement agents 019f4036-47ac-7002-b71a-fccb7107aba3, 019f4036-749a-7c73-83e2-ae83e64832fa, 019f4036-9fc7-78b3-a1c3-bc7e0a9079bf, 019f4036-cc81-7f03-b4a1-88be50c6ed70, 019f4036-fe8e-7ca0-b81a-08e9ddd76df7, and 019f4037-239f-7360-aa87-95af9fcf82c1 for strict rerun"
+    },
+    {
+      "time": "2026-07-07T22:30:59-07:00",
+      "type": "complete",
+      "details": "go_api strict rerun completed in agent 019f4036-47ac-7002-b71a-fccb7107aba3 with PR #10 updated and merge-ready status"
+    },
+    {
+      "time": "2026-07-07T22:30:59-07:00",
+      "type": "partial",
+      "details": "workers strict rerun completed in agent 019f4036-9fc7-78b3-a1c3-bc7e0a9079bf; owned code passed but worker diagnostic script was missing outside owned scope"
+    },
+    {
+      "time": "2026-07-07T22:37:21-07:00",
+      "type": "partial",
+      "details": "diagnostics strict rerun completed in agent 019f4037-239f-7360-aa87-95af9fcf82c1; scripts were hardened but integration gates remain blocked by missing local prerequisites and Forgejo outage"
+    },
+    {
+      "time": "2026-07-07T22:38:55-07:00",
+      "type": "complete",
+      "details": "auth_compat strict rerun completed in agent 019f4036-cc81-7f03-b4a1-88be50c6ed70 with issue #16 addressed, go test passing, and merge-ready status in owned scope"
+    },
+    {
+      "time": "2026-07-07T22:40:35-07:00",
+      "type": "partial",
+      "details": "frontend strict rerun completed in agent 019f4036-fe8e-7ca0-b81a-08e9ddd76df7; owned routing behavior is fixed but the required web type gate is blocked by workspace package-manager/tooling state"
+    },
+    {
+      "time": "2026-07-07T22:42:52-07:00",
+      "type": "complete",
+      "details": "read_models strict rerun completed in agent 019f4036-749a-7c73-83e2-ae83e64832fa with migration/backfill diagnostics, branch push, PR #11 update, and merge-ready status in owned scope"
+    }
+  ]
+}

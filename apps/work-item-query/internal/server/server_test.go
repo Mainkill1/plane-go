@@ -26,6 +26,7 @@ type fakeStore struct {
 	confirmedAttachment  string
 	issueReactionInput   store.CreateIssueReactionInput
 	commentReactionInput store.CreateCommentReactionInput
+	denyWrite            bool
 }
 
 func (f *fakeStore) Ping(ctx context.Context) error { return nil }
@@ -39,6 +40,10 @@ func (f *fakeStore) APIUserID(ctx context.Context, token, workspaceID string) (s
 
 func (f *fakeStore) CanAccessProject(ctx context.Context, userID, workspaceID, projectID string) (bool, error) {
 	return userID != "" && workspaceID != "" && projectID != "", nil
+}
+
+func (f *fakeStore) CanWriteProject(ctx context.Context, userID, workspaceID, projectID string) (bool, error) {
+	return !f.denyWrite && userID != "" && workspaceID != "" && projectID != "", nil
 }
 
 func (f *fakeStore) WorkItemScope(ctx context.Context, id string) (string, string, error) {
@@ -387,6 +392,76 @@ func TestCreateAttachmentRoute(t *testing.T) {
 	fields, ok := uploadData["fields"].(map[string]any)
 	if !ok || fields["x-amz-signature"] == "" || fields["policy"] == "" {
 		t.Fatalf("upload fields = %#v", uploadData["fields"])
+	}
+}
+
+func TestCreateAttachmentRejectsOversize(t *testing.T) {
+	fake := &fakeStore{}
+	handler := New(Config{
+		Store:             fake,
+		Logger:            slog.New(slog.NewTextHandler(ioDiscard{}, nil)),
+		QueryTimeout:      time.Second,
+		MaxPageSize:       100,
+		DefaultPageSize:   25,
+		DjangoInternalURL: "http://api:8000",
+		HTTPClient:        http.DefaultClient,
+		Storage: StorageConfig{
+			AccessKeyID:   "access-key",
+			SecretKey:     "secret-key",
+			Bucket:        "uploads",
+			Region:        "us-east-1",
+			EndpointURL:   "http://storage.example",
+			FileSizeLimit: 2048,
+		},
+	})
+
+	body := []byte(`{"name":"spec.pdf","type":"application/pdf","size":4096}`)
+	request := httptest.NewRequest(http.MethodPost, "/api/v2/work-items/00000000-0000-0000-0000-000000000011/attachments", bytes.NewReader(body))
+	request.Header.Set("X-Api-Key", "token")
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if fake.attachmentInput.IssueID != "" {
+		t.Fatalf("attachment input should not be populated: %#v", fake.attachmentInput)
+	}
+}
+
+func TestCreateAttachmentRequiresWritePermission(t *testing.T) {
+	fake := &fakeStore{denyWrite: true}
+	handler := New(Config{
+		Store:             fake,
+		Logger:            slog.New(slog.NewTextHandler(ioDiscard{}, nil)),
+		QueryTimeout:      time.Second,
+		MaxPageSize:       100,
+		DefaultPageSize:   25,
+		DjangoInternalURL: "http://api:8000",
+		HTTPClient:        http.DefaultClient,
+		Storage: StorageConfig{
+			AccessKeyID:   "access-key",
+			SecretKey:     "secret-key",
+			Bucket:        "uploads",
+			Region:        "us-east-1",
+			EndpointURL:   "http://storage.example",
+			FileSizeLimit: 2048,
+		},
+	})
+
+	body := []byte(`{"name":"spec.pdf","type":"application/pdf","size":1234}`)
+	request := httptest.NewRequest(http.MethodPost, "/api/v2/work-items/00000000-0000-0000-0000-000000000011/attachments", bytes.NewReader(body))
+	request.Header.Set("X-Api-Key", "token")
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if fake.attachmentInput.IssueID != "" {
+		t.Fatalf("attachment input should not be populated: %#v", fake.attachmentInput)
 	}
 }
 

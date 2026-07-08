@@ -100,9 +100,7 @@ export class IssueReactionService extends APIService {
       : this.legacyIssueReactionPath(workspaceSlug, projectId, issueId);
 
     return this.post(endpoint, data)
-      .then((response) =>
-        this.useCompactWorkItemAPI ? this.normalizeIssueReaction(response?.data) : response?.data
-      )
+      .then((response) => (this.useCompactWorkItemAPI ? this.normalizeIssueReaction(response?.data) : response?.data))
       .catch((error) => {
         throw error?.response?.data;
       });
@@ -116,9 +114,7 @@ export class IssueReactionService extends APIService {
     return this.get(endpoint)
       .then((response) =>
         this.useCompactWorkItemAPI
-          ? (response?.data?.items ?? []).map((reaction: CompactIssueReaction) =>
-              this.normalizeIssueReaction(reaction)
-            )
+          ? (response?.data?.items ?? []).map((reaction: CompactIssueReaction) => this.normalizeIssueReaction(reaction))
           : response?.data
       )
       .catch((error) => {

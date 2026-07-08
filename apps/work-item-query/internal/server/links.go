@@ -83,7 +83,7 @@ func (s *Server) createLink(w http.ResponseWriter, r *http.Request, issueID stri
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -113,7 +113,7 @@ func (s *Server) updateLink(w http.ResponseWriter, r *http.Request, issueID stri
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}
@@ -138,7 +138,7 @@ func (s *Server) deleteLink(w http.ResponseWriter, r *http.Request, issueID stri
 	ctx, cancel := context.WithTimeout(r.Context(), s.queryTimeout)
 	defer cancel()
 
-	userID, _, ok := s.authorizeWorkItem(ctx, w, r, issueID)
+	userID, _, ok := s.authorizeWorkItemWrite(ctx, w, r, issueID)
 	if !ok {
 		return
 	}

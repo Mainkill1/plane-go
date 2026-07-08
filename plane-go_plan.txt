@@ -1,0 +1,71 @@
+# Plane Go Fork Security Gate And GitHub Push Plan
+
+## Summary
+
+- Do not push from the current branch as-is. The repo is dirty and has unresolved `.orchestrator/*` merge conflicts.
+- Publish only to the user's GitHub fork/repo `plane-go`; do not push to `origin`.
+- Current deep-dive result: Go unit tests and `go vet` pass in Docker, but security/release blockers remain before public push.
+
+## Original Publication Plan
+
+- Public repository name: `plane-go`.
+- Scope for the first public push: Go fork only, excluding prod `ENG-2026-015` customizations unless separately reconciled.
+- Benchmark baseline: default upstream Plane, not the prod-customized Plane instance.
+- New public API surface to validate:
+  - `/api/v2/work-items`
+  - `/api/v2/work-items/{id}`
+  - board, comments, links, reactions, attachments
+  - `/healthz`
+  - `/readyz`
+- Known new Go dependency surface:
+  - `github.com/jackc/pgx/v5`
+  - indirect pgx support packages and Go `x/*` modules.
+- Known new services:
+  - `work-item-query`
+  - `work-item-dispatcher`
+  - split Celery workers
+  - proxy route `/api/v2/work-items*`
+
+## Security Findings To Fix Before Push
+
+- Authorization blocker: Go write endpoints must enforce role-aware project permissions equivalent to Django's write views, not just active project membership.
+- CSRF/session blocker: mutating browser-session requests must require CSRF-compatible protection or be restricted to non-browser API authentication.
+- Host/storage hardening: release config must not generate upload/download URLs from an untrusted Host header.
+- Attachment policy: oversized attachment requests must be rejected with a clear 4xx response, not silently clamped.
+- Error disclosure: public Go API responses must not leak SQL, driver, or internal error strings.
+- SSRF coverage gap: metadata and webhook clients need direct tests for localhost, RFC1918, link-local, IPv6 loopback, DNS private resolution, and redirect-to-private denial.
+- Publish hygiene: local `.env`, `node_modules`, `.pnpm-store`, build outputs, pytest cache, and Docker artifacts must remain untracked.
+
+## Execution Plan
+
+- Create a clean release branch from the intended Go conversion base, preferably `origin/integration/go-conversion`, not the current dirty feature branch.
+- Preserve useful documentation such as `docs/PROD_RECONCILIATION_2026-07-08.md`, but do not carry unresolved `.orchestrator` conflict files into the release branch.
+- Implement role-aware write authorization, CSRF-compatible mutation protection, Host/storage URL hardening, oversize attachment rejection, sanitized public errors, and SSRF tests.
+- Run dependency and license review with `go list`, `go mod verify`, and a secret scan.
+- Run Docker smoke tests on non-prod ports and verify `X-Plane-Version: 1.3.1-go`.
+- Add a new GitHub-only remote such as `github-fork` or `my-git`; never push to `origin`.
+
+## Validation Plan
+
+- Re-run Go checks in Docker:
+  - `go test ./...`
+  - `go vet ./...`
+  - `go mod verify`
+- Add and run security tests for:
+  - role-based write denial
+  - guest/member/admin write behavior
+  - CSRF/session write behavior
+  - oversized attachment rejection
+  - hostile Host header upload URL generation
+  - SSRF private-IP and redirect denial
+  - sanitized API error responses
+- Run integration tests with a real Postgres test DB using `PLANE_TEST_DATABASE_URL`.
+- Run web/API build checks after confirming they will not rewrite tracked generated files unexpectedly.
+- Benchmark against default Plane before making performance claims.
+
+## Push Rules
+
+- Target repo name: `plane-go`.
+- Prefer creating it as a real GitHub fork of upstream Plane. If history makes that impossible, create a public repo with a clear fork/disclaimer and AGPL attribution.
+- Push only after the security gate, secret scan, dependency review, tests, and Docker smoke checks pass.
+- Do not push to `origin`.

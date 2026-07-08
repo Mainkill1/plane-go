@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -136,5 +137,36 @@ func TestMutationRetryDelaySeconds(t *testing.T) {
 		if got := mutationRetryDelaySeconds(attempt); got != want {
 			t.Fatalf("mutationRetryDelaySeconds(%d) = %d, want %d", attempt, got, want)
 		}
+	}
+}
+
+func TestBlockedLinkFetchIP(t *testing.T) {
+	blocked := []string{
+		"0.0.0.0",
+		"127.0.0.1",
+		"10.0.0.1",
+		"172.16.0.1",
+		"192.168.1.1",
+		"169.254.169.254",
+		"::1",
+		"fc00::1",
+		"fe80::1",
+	}
+	for _, raw := range blocked {
+		ip := net.ParseIP(raw)
+		if ip == nil {
+			t.Fatalf("invalid test IP %q", raw)
+		}
+		if !isBlockedLinkFetchIP(ip) {
+			t.Fatalf("isBlockedLinkFetchIP(%s) = false, want true", raw)
+		}
+	}
+
+	public := net.ParseIP("8.8.8.8")
+	if public == nil {
+		t.Fatal("invalid public test IP")
+	}
+	if isBlockedLinkFetchIP(public) {
+		t.Fatal("isBlockedLinkFetchIP(8.8.8.8) = true, want false")
 	}
 }
