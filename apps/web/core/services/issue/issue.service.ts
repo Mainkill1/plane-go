@@ -28,14 +28,64 @@ type TCompactWorkItemsResponse = {
   next_cursor?: string;
 };
 
+type TCompactWorkItemsBoardResponse = {
+  groups?: {
+    key: string;
+    sub_key?: string;
+    count: number;
+    items?: TIssue[];
+  }[];
+};
+
+type TCompactWorkItemListParams = {
+  params: Record<string, string | boolean>;
+  isGrouped: boolean;
+  isSupported: boolean;
+};
+
+const COMPACT_GROUP_BY_MAP: Record<string, string> = {
+  state_id: "state",
+  priority: "priority",
+  labels__id: "label",
+  state__group: "state_group",
+  assignees__id: "assignee",
+  cycle_id: "cycle",
+  issue_module__module_id: "module",
+  state: "state",
+  state_group: "state_group",
+  assignee: "assignee",
+  label: "label",
+  cycle: "cycle",
+  module: "module",
+};
+
+const COMPACT_FILTER_MAP: Record<string, string> = {
+  state: "state_id",
+  states: "state_id",
+  state_id: "state_id",
+  state_group: "state_group",
+  priority: "priority",
+  assignees: "assignee_id",
+  assignee_id: "assignee_id",
+  labels: "label_id",
+  label_id: "label_id",
+  cycle: "cycle_id",
+  cycle_id: "cycle_id",
+  modules: "module_id",
+  module: "module_id",
+  module_id: "module_id",
+  archived: "archived",
+  include_drafts: "include_drafts",
+  include_deleted: "include_deleted",
+};
+
+const COMPACT_SORTS = new Set(["updated_at", "created_at", "sort_order"]);
+
 export class IssueService extends APIService {
   private serviceType: TIssueServiceType;
   private workspaceIdResolver?: TWorkspaceIdResolver;
 
-  constructor(
-    serviceType: TIssueServiceType = EIssueServiceType.ISSUES,
-    workspaceIdResolver?: TWorkspaceIdResolver
-  ) {
+  constructor(serviceType: TIssueServiceType = EIssueServiceType.ISSUES, workspaceIdResolver?: TWorkspaceIdResolver) {
     super(API_BASE_URL);
     this.serviceType = serviceType;
     this.workspaceIdResolver = workspaceIdResolver;
@@ -61,27 +111,85 @@ export class IssueService extends APIService {
     workspaceSlug: string,
     projectId: string,
     queries?: Partial<Record<TIssueParams, string | boolean>> | any
-  ) {
-    const params = { ...(queries ?? {}) };
+  ): TCompactWorkItemListParams {
+    const params: Record<string, string | boolean> = {};
+    const source = { ...(queries ?? {}) };
+    let isSupported = true;
 
     params.workspace_id = this.workspaceId(workspaceSlug);
     params.project_id = projectId;
 
-    if (params.per_page && !params.limit) params.limit = params.per_page;
-    if (params.order_by && !params.sort) params.sort = String(params.order_by).replace(/^-/, "");
-    if (params.assignees && !params.assignee_id) params.assignee_id = params.assignees;
-    if (params.labels && !params.label_id) params.label_id = params.labels;
-    if (params.modules && !params.module_id) params.module_id = params.modules;
-    if (params.states && !params.state_id) params.state_id = params.states;
+    Object.entries(source).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === "" || key === "layout" || key === "sub_issue") return;
 
-    delete params.per_page;
-    delete params.order_by;
-    delete params.assignees;
-    delete params.labels;
-    delete params.modules;
-    delete params.states;
+      const compactValue = value as string | boolean;
 
-    return params;
+      if (key === "group_by" || key === "sub_group_by") {
+        const compactGroupBy = COMPACT_GROUP_BY_MAP[String(value)];
+        if (!compactGroupBy) {
+          isSupported = false;
+          return;
+        }
+        params[key === "sub_group_by" ? "subgroup_by" : "group_by"] = compactGroupBy;
+        return;
+      }
+
+      if (key === "per_page") {
+        params.limit = compactValue;
+        params.limit_per_group = compactValue;
+        return;
+      }
+
+      if (key === "order_by") {
+        const sort = String(value).replace(/^-/, "");
+        if (COMPACT_SORTS.has(sort)) params.sort = sort;
+        else isSupported = false;
+        return;
+      }
+
+      if (key === "cursor") {
+        params.cursor = compactValue;
+        return;
+      }
+
+      const compactFilter = COMPACT_FILTER_MAP[key];
+      if (!compactFilter) {
+        isSupported = false;
+        return;
+      }
+
+      if (typeof value === "string" && value.includes(",")) {
+        isSupported = false;
+        return;
+      }
+
+      params[compactFilter] = compactValue;
+    });
+
+    return {
+      params,
+      isGrouped: !!params.group_by,
+      isSupported,
+    };
+  }
+
+  private legacyIssuesPath(workspaceSlug: string, projectId: string, queries?: any) {
+    return (queries?.expand as string)?.includes("issue_relation") && !queries.group_by
+      ? `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}-detail/`
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/`;
+  }
+
+  private compactWorkItemsRequest(
+    workspaceSlug: string,
+    projectId: string,
+    queries?: Partial<Record<TIssueParams, string | boolean>> | any
+  ) {
+    const compactParams = this.compactWorkItemListParams(workspaceSlug, projectId, queries);
+
+    return {
+      path: compactParams.isGrouped ? `${this.compactWorkItemsPath()}/board` : this.compactWorkItemsPath(),
+      ...compactParams,
+    };
   }
 
   private compactWorkItemPayload(workspaceSlug: string, projectId: string, data: Partial<TIssue>) {
@@ -110,6 +218,60 @@ export class IssueService extends APIService {
     };
   }
 
+  private normalizeCompactWorkItemsBoardResponse(
+    response: TCompactWorkItemsBoardResponse,
+    groupedBy: string,
+    subGroupedBy?: string
+  ): TIssuesResponse {
+    const results: Exclude<TIssuesResponse["results"], TIssue[]> = {};
+    let totalCount = 0;
+
+    (response?.groups ?? []).forEach((group) => {
+      const groupKey = group.key;
+      const groupItems = group.items ?? [];
+
+      if (!results[groupKey]) {
+        results[groupKey] = {
+          results: subGroupedBy ? {} : [],
+          total_results: 0,
+        };
+      }
+
+      results[groupKey].total_results += group.count;
+      totalCount += group.count;
+
+      if (subGroupedBy) {
+        const subGroupKey = group.sub_key ?? "none";
+        const subGroupResults = results[groupKey].results as Exclude<
+          TIssuesResponse["results"],
+          TIssue[]
+        >[string]["results"];
+        if (!Array.isArray(subGroupResults)) {
+          subGroupResults[subGroupKey] = {
+            results: groupItems,
+            total_results: group.count,
+          };
+        }
+      } else {
+        results[groupKey].results = groupItems;
+      }
+    });
+
+    return {
+      grouped_by: groupedBy,
+      next_cursor: "",
+      prev_cursor: "",
+      next_page_results: false,
+      prev_page_results: false,
+      total_count: totalCount,
+      count: totalCount,
+      total_pages: 1,
+      extra_stats: null,
+      results,
+      total_results: totalCount,
+    };
+  }
+
   private legacyIssueSubresourcePath(issueId: string, subresource: "links" | "issue-links") {
     return `${this.serviceType}/${issueId}/${this.serviceType === EIssueServiceType.EPICS ? "links" : subresource}/`;
   }
@@ -134,23 +296,43 @@ export class IssueService extends APIService {
     config = {}
   ): Promise<TIssuesResponse> {
     if (this.useCompactWorkItemAPI) {
+      const compactRequest = this.compactWorkItemsRequest(workspaceSlug, projectId, queries);
+      if (compactRequest.isSupported) {
+        return this.get(
+          compactRequest.path,
+          {
+            params: compactRequest.params,
+          },
+          config
+        )
+          .then((response) =>
+            compactRequest.isGrouped
+              ? this.normalizeCompactWorkItemsBoardResponse(
+                  response?.data,
+                  String(compactRequest.params.group_by),
+                  compactRequest.params.subgroup_by ? String(compactRequest.params.subgroup_by) : undefined
+                )
+              : this.normalizeCompactWorkItemsResponse(response?.data)
+          )
+          .catch((error) => {
+            throw error?.response?.data;
+          });
+      }
+
       return this.get(
-        this.compactWorkItemsPath(),
+        this.legacyIssuesPath(workspaceSlug, projectId, queries),
         {
-          params: this.compactWorkItemListParams(workspaceSlug, projectId, queries),
+          params: queries,
         },
         config
       )
-        .then((response) => this.normalizeCompactWorkItemsResponse(response?.data))
+        .then((response) => response?.data)
         .catch((error) => {
           throw error?.response?.data;
         });
     }
 
-    const path =
-      (queries?.expand as string)?.includes("issue_relation") && !queries.group_by
-        ? `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}-detail/`
-        : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/`;
+    const path = this.legacyIssuesPath(workspaceSlug, projectId, queries);
     return this.get(
       path,
       {
@@ -210,10 +392,31 @@ export class IssueService extends APIService {
     queries?: any
   ): Promise<TIssue[] | { [key: string]: TIssue[] }> {
     if (this.useCompactWorkItemAPI) {
-      return this.get(this.compactWorkItemsPath(), {
-        params: this.compactWorkItemListParams(workspaceSlug, projectId, queries),
+      const compactRequest = this.compactWorkItemsRequest(workspaceSlug, projectId, queries);
+      if (compactRequest.isSupported) {
+        return this.get(compactRequest.path, {
+          params: compactRequest.params,
+        })
+          .then((response) => {
+            if (!compactRequest.isGrouped) return response?.data?.items ?? [];
+
+            return (response?.data?.groups ?? []).reduce(
+              (groupedIssues: { [key: string]: TIssue[] }, group: { key: string; items?: TIssue[] }) => {
+                groupedIssues[group.key] = [...(groupedIssues[group.key] ?? []), ...(group.items ?? [])];
+                return groupedIssues;
+              },
+              {}
+            );
+          })
+          .catch((error) => {
+            throw error?.response?.data;
+          });
+      }
+
+      return this.get(this.legacyIssuesPath(workspaceSlug, projectId, queries), {
+        params: queries,
       })
-        .then((response) => response?.data?.items ?? [])
+        .then((response) => response?.data)
         .catch((error) => {
           throw error?.response?.data;
         });
