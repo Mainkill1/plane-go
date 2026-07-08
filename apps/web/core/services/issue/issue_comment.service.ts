@@ -23,6 +23,14 @@ export class IssueCommentService extends APIService {
     this.serviceType = serviceType;
   }
 
+  private get useCompactWorkItemAPI() {
+    return this.serviceType !== EIssueServiceType.EPICS;
+  }
+
+  private compactCommentsPath(issueId: string) {
+    return `/api/v2/work-items/${issueId}/comments`;
+  }
+
   async getIssueComments(
     workspaceSlug: string,
     projectId: string,
@@ -33,13 +41,20 @@ export class IssueCommentService extends APIService {
         }
       | object = {}
   ): Promise<TIssueComment[]> {
-    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/history/`, {
-      params: {
-        activity_type: `${this.serviceType === EIssueServiceType.EPICS ? "epic-comment" : "issue-comment"}`,
-        ...params,
-      },
+    const endpoint = this.useCompactWorkItemAPI
+      ? this.compactCommentsPath(issueId)
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/history/`;
+    const requestParams = this.useCompactWorkItemAPI
+      ? params
+      : {
+          activity_type: "epic-comment",
+          ...params,
+        };
+
+    return this.get(endpoint, {
+      params: requestParams,
     })
-      .then((response) => response?.data)
+      .then((response) => (this.useCompactWorkItemAPI ? response?.data?.items : response?.data))
       .catch((error) => {
         throw error?.response?.data;
       });
@@ -51,10 +66,11 @@ export class IssueCommentService extends APIService {
     issueId: string,
     data: Partial<TIssueComment>
   ): Promise<TIssueComment> {
-    return this.post(
-      `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/comments/`,
-      data
-    )
+    const endpoint = this.useCompactWorkItemAPI
+      ? this.compactCommentsPath(issueId)
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/comments/`;
+
+    return this.post(endpoint, data)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -68,10 +84,11 @@ export class IssueCommentService extends APIService {
     commentId: string,
     data: Partial<TIssueComment>
   ): Promise<TIssueComment> {
-    return this.patch(
-      `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/comments/${commentId}/`,
-      data
-    )
+    const endpoint = this.useCompactWorkItemAPI
+      ? `${this.compactCommentsPath(issueId)}/${commentId}`
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/comments/${commentId}/`;
+
+    return this.patch(endpoint, data)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -84,9 +101,11 @@ export class IssueCommentService extends APIService {
     issueId: string,
     commentId: string
   ): Promise<void> {
-    return this.delete(
-      `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/comments/${commentId}/`
-    )
+    const endpoint = this.useCompactWorkItemAPI
+      ? `${this.compactCommentsPath(issueId)}/${commentId}`
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/comments/${commentId}/`;
+
+    return this.delete(endpoint)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

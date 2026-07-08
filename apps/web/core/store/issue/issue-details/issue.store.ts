@@ -60,8 +60,16 @@ export class IssueStore implements IIssueStore {
     this.rootIssueDetailStore = rootStore;
     // services
     this.serviceType = serviceType;
-    this.issueService = new IssueService(serviceType);
-    this.epicService = new IssueService(EIssueServiceType.EPICS);
+    this.issueService = new IssueService(
+      serviceType,
+      (workspaceSlug) =>
+        this.rootIssueDetailStore.rootIssueStore.rootStore.workspaceRoot.getWorkspaceBySlug(workspaceSlug)?.id
+    );
+    this.epicService = new IssueService(
+      EIssueServiceType.EPICS,
+      (workspaceSlug) =>
+        this.rootIssueDetailStore.rootIssueStore.rootStore.workspaceRoot.getWorkspaceBySlug(workspaceSlug)?.id
+    );
     this.issueArchiveService = new IssueArchiveService(serviceType);
     this.draftWorkItemService = new WorkspaceDraftService();
   }

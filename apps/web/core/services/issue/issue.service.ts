@@ -21,12 +21,24 @@ import type {
 // services
 import { APIService } from "@/services/api.service";
 
+type TWorkspaceIdResolver = (workspaceSlug: string) => string | undefined;
+
+type TCompactWorkItemsResponse = {
+  items?: TIssue[];
+  next_cursor?: string;
+};
+
 export class IssueService extends APIService {
   private serviceType: TIssueServiceType;
+  private workspaceIdResolver?: TWorkspaceIdResolver;
 
-  constructor(serviceType: TIssueServiceType = EIssueServiceType.ISSUES) {
+  constructor(
+    serviceType: TIssueServiceType = EIssueServiceType.ISSUES,
+    workspaceIdResolver?: TWorkspaceIdResolver
+  ) {
     super(API_BASE_URL);
     this.serviceType = serviceType;
+    this.workspaceIdResolver = workspaceIdResolver;
   }
 
   private get useCompactWorkItemAPI() {
@@ -37,12 +49,78 @@ export class IssueService extends APIService {
     return `/api/v2/work-items/${issueId}`;
   }
 
+  private compactWorkItemsPath() {
+    return "/api/v2/work-items";
+  }
+
+  private workspaceId(workspaceSlug: string) {
+    return this.workspaceIdResolver?.(workspaceSlug) ?? workspaceSlug;
+  }
+
+  private compactWorkItemListParams(
+    workspaceSlug: string,
+    projectId: string,
+    queries?: Partial<Record<TIssueParams, string | boolean>> | any
+  ) {
+    const params = { ...(queries ?? {}) };
+
+    params.workspace_id = this.workspaceId(workspaceSlug);
+    params.project_id = projectId;
+
+    if (params.per_page && !params.limit) params.limit = params.per_page;
+    if (params.order_by && !params.sort) params.sort = String(params.order_by).replace(/^-/, "");
+    if (params.assignees && !params.assignee_id) params.assignee_id = params.assignees;
+    if (params.labels && !params.label_id) params.label_id = params.labels;
+    if (params.modules && !params.module_id) params.module_id = params.modules;
+    if (params.states && !params.state_id) params.state_id = params.states;
+
+    delete params.per_page;
+    delete params.order_by;
+    delete params.assignees;
+    delete params.labels;
+    delete params.modules;
+    delete params.states;
+
+    return params;
+  }
+
+  private compactWorkItemPayload(workspaceSlug: string, projectId: string, data: Partial<TIssue>) {
+    return {
+      ...data,
+      workspace_id: this.workspaceId(workspaceSlug),
+      project_id: projectId,
+    };
+  }
+
+  private normalizeCompactWorkItemsResponse(response: TCompactWorkItemsResponse): TIssuesResponse {
+    const results = response?.items ?? [];
+
+    return {
+      grouped_by: "none",
+      next_cursor: response?.next_cursor ?? "",
+      prev_cursor: "",
+      next_page_results: !!response?.next_cursor,
+      prev_page_results: false,
+      total_count: results.length,
+      count: results.length,
+      total_pages: response?.next_cursor ? 2 : 1,
+      extra_stats: null,
+      results,
+      total_results: results.length,
+    };
+  }
+
   private legacyIssueSubresourcePath(issueId: string, subresource: "links" | "issue-links") {
     return `${this.serviceType}/${issueId}/${this.serviceType === EIssueServiceType.EPICS ? "links" : subresource}/`;
   }
 
   async createIssue(workspaceSlug: string, projectId: string, data: Partial<TIssue>): Promise<TIssue> {
-    return this.post(`/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/`, data)
+    const endpoint = this.useCompactWorkItemAPI
+      ? this.compactWorkItemsPath()
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/`;
+    const payload = this.useCompactWorkItemAPI ? this.compactWorkItemPayload(workspaceSlug, projectId, data) : data;
+
+    return this.post(endpoint, payload)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -55,8 +133,22 @@ export class IssueService extends APIService {
     queries?: any,
     config = {}
   ): Promise<TIssuesResponse> {
+    if (this.useCompactWorkItemAPI) {
+      return this.get(
+        this.compactWorkItemsPath(),
+        {
+          params: this.compactWorkItemListParams(workspaceSlug, projectId, queries),
+        },
+        config
+      )
+        .then((response) => this.normalizeCompactWorkItemsResponse(response?.data))
+        .catch((error) => {
+          throw error?.response?.data;
+        });
+    }
+
     const path =
-      (queries.expand as string)?.includes("issue_relation") && !queries.group_by
+      (queries?.expand as string)?.includes("issue_relation") && !queries.group_by
         ? `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}-detail/`
         : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/`;
     return this.get(
@@ -78,6 +170,10 @@ export class IssueService extends APIService {
     queries?: any,
     config = {}
   ): Promise<TIssuesResponse> {
+    if (this.useCompactWorkItemAPI) {
+      return this.getIssuesFromServer(workspaceSlug, projectId, queries, config);
+    }
+
     return this.get(
       `/api/workspaces/${workspaceSlug}/projects/${projectId}/v2/${this.serviceType}/`,
       { params: queries },
@@ -113,6 +209,16 @@ export class IssueService extends APIService {
     projectId: string,
     queries?: any
   ): Promise<TIssue[] | { [key: string]: TIssue[] }> {
+    if (this.useCompactWorkItemAPI) {
+      return this.get(this.compactWorkItemsPath(), {
+        params: this.compactWorkItemListParams(workspaceSlug, projectId, queries),
+      })
+        .then((response) => response?.data?.items ?? [])
+        .catch((error) => {
+          throw error?.response?.data;
+        });
+    }
+
     return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/`, {
       params: queries,
     })
@@ -123,7 +229,11 @@ export class IssueService extends APIService {
   }
 
   async retrieve(workspaceSlug: string, projectId: string, issueId: string, queries?: any): Promise<TIssue> {
-    return this.get(`/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/`, {
+    const endpoint = this.useCompactWorkItemAPI
+      ? this.compactWorkItemPath(issueId)
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/`;
+
+    return this.get(endpoint, {
       params: queries,
     })
       .then(async (response) => {
@@ -236,7 +346,11 @@ export class IssueService extends APIService {
   }
 
   async patchIssue(workspaceSlug: string, projectId: string, issueId: string, data: Partial<TIssue>): Promise<any> {
-    return this.patch(`/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/`, data)
+    const endpoint = this.useCompactWorkItemAPI
+      ? this.compactWorkItemPath(issueId)
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issueId}/`;
+
+    return this.patch(endpoint, data)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;
@@ -244,7 +358,11 @@ export class IssueService extends APIService {
   }
 
   async deleteIssue(workspaceSlug: string, projectId: string, issuesId: string): Promise<any> {
-    return this.delete(`/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issuesId}/`)
+    const endpoint = this.useCompactWorkItemAPI
+      ? this.compactWorkItemPath(issuesId)
+      : `/api/workspaces/${workspaceSlug}/projects/${projectId}/${this.serviceType}/${issuesId}/`;
+
+    return this.delete(endpoint)
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response?.data;

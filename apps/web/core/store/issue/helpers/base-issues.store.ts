@@ -253,7 +253,10 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
 
     this.isArchived = isArchived;
 
-    this.issueService = new IssueService(serviceType);
+    this.issueService = new IssueService(
+      serviceType,
+      (workspaceSlug) => this.rootIssueStore.rootStore.workspaceRoot.getWorkspaceBySlug(workspaceSlug)?.id
+    );
     this.issueArchiveService = new IssueArchiveService();
     this.moduleService = new ModuleService();
     this.cycleService = new CycleService();

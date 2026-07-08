@@ -49,7 +49,10 @@ export class IssueStore implements IIssueStore {
       updateIssue: action,
       removeIssue: action,
     });
-    this.issueService = new IssueService();
+    this.issueService = new IssueService(
+      undefined,
+      (workspaceSlug) => rootStore.workspaceRoot.getWorkspaceBySlug(workspaceSlug)?.id
+    );
   }
 
   // actions
