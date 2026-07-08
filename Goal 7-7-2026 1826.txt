@@ -1,0 +1,164 @@
+Proposed Plan
+
+
+  # Plane Performance Overhaul Plan
+
+  ## Summary
+
+  Target the work item API and connected worker pipeline first. Plane’s Python/Django backend is useful as a control plane, but the
+  current DRF/ORM request path is a poor fit for large work item lists, boards, grouping, filtering, and counts. The rewrite target is a
+  Go-based service layer with explicit SQL, dedicated read models, isolated workers, and a redesigned API contract.
+
+  The chosen direction is aggressive: Go runtime, full API rewrite, large self-hosted scale target.
+
+  ## Key Findings
+
+  - The heaviest backend surface is work items: issue views/serializers are very large, duplicated across app/API/space routes, and rely
+    on expensive ORM annotations, subqueries, prefetches, and offset pagination.
+
+  - Current pagination performs offset scans and total counts, which degrades badly on large projects.
+  - Work item list APIs compute attachment counts, link counts, cycle IDs, child counts, labels, assignees, and grouping data during
+    request handling.
+
+  - Celery is under-split: one general worker path handles activity, webhooks, notifications, metadata, cleanup, and scheduled
+    maintenance, so slow jobs can interfere with user-facing side effects.
+
+  - API-token logging captures request and response bodies, adding request-path overhead and storage amplification.
+  - Live collaboration is better isolated than the work item API, but still depends on Django for auth, page load/save, and asset URL
+    resolution. It is not the first overhaul target.
+
+  ## Implementation Plan
+
+  ### 1. Build The New Go Work Item Platform
+
+  Create a new Go service responsible for work item reads and writes.
+
+  - Use Go with pgx, explicit SQL, structured logging, OpenTelemetry, and static Docker builds.
+  - Make PostgreSQL the source of truth.
+  - Use Redis only for ephemeral cache, permission snapshots, hot board pages, and versioned counters.
+  - Replace Django/DRF work item endpoints with a new API contract instead of preserving old response shapes.
+  - Start with these API surfaces:
+      - Work item list/search/filter
+      - Board grouped and subgrouped views
+      - Work item detail
+      - Create/update/delete
+      - Assignee, label, state, cycle, module attachment changes
+      - Bulk move, bulk update, archive, restore
+
+  ### 2. Replace Query-Time Computation With Read Models
+
+  Create dedicated read-model tables or materialized projections for hot work item views.
+
+  - Store denormalized fields needed by boards/lists:
+      - workspace ID
+      - project ID
+      - issue ID
+      - sequence ID
+      - name
+      - priority
+      - state ID and state group
+      - parent ID
+      - assignee IDs
+      - label IDs
+      - cycle ID
+      - module IDs
+      - attachment count
+      - link count
+      - sub-issue count
+      - sort order
+      - created/updated timestamps
+      - archived, draft, deleted flags
+
+  - Maintain the read model from Go write paths.
+  - During migration, add a backfill job from existing Django/Postgres data.
+  - Remove correlated per-request subqueries from list and board APIs.
+  - Use keyset pagination, not offset pagination.
+  - Avoid total counts on every page; expose async or approximate counts where needed.
+
+  ### 3. Redesign The API Contract
+
+  Use a clean v2-style API instead of carrying forward the current DRF payload shape.
+
+  - Default list payloads must be thin.
+  - Expensive fields require explicit include or separate detail calls.
+  - Board APIs should return grouped IDs plus compact issue summaries, not fully expanded issue objects.
+  - Counts should be returned from read models or async counters.
+  - Filtering/sorting must map to indexed SQL only.
+  - Reject or degrade unsupported filter/sort combinations rather than allowing slow dynamic queries.
+
+  ### 4. Split Workers By Responsibility
+
+  Keep asynchronous work, but split it into isolated queues and services.
+
+  - activity-worker: issue activity, model activity, recent visits.
+  - notification-worker: notifications and email stacking.
+  - webhook-worker: outbound webhooks, retries, delivery logs.
+  - asset-worker: object metadata, file processing, S3/MinIO work.
+  - maintenance-worker: cleanup, archival jobs, version pruning, scheduled tasks.
+  - Add queue routing, concurrency limits, retry policy, and dead-letter handling.
+  - Ensure webhook or asset backlogs cannot delay activity or notification processing.
+
+  ### 5. Keep Django Temporarily As Control Plane
+
+  Do not rewrite every Plane surface immediately.
+
+  - Add compatibility bridges only where needed for existing auth/session behavior.
+  - After work item rewrite is stable, evaluate moving cycles/modules/projects/search into Go if benchmarks justify it.
+
+  ### 6. Database And Index Work
+
+  Add indexes and schema changes around actual access patterns.
+
+  - Add composite/partial indexes for work item filters by workspace, project, state, priority, archive/draft/deleted flags, sort order,
+    and timestamps.
+
+  - Add optimized indexes for assignee, label, cycle, and module join tables.
+  - Enable and use pg_stat_statements.
+  - Require EXPLAIN ANALYZE checks for all hot queries.
+  - Avoid JSON-field filtering on hot paths unless backed by suitable indexes or projections.
+
+  ### 7. Logging And Observability
+
+  Remove expensive logging from request paths.
+
+  - Stop logging full response bodies for API-token requests.
+  - Cap, redact, or sample request-body logging.
+  - Add trace IDs across proxy, Go service, Django, workers, PostgreSQL, Redis, and RabbitMQ.
+  - Track p50/p95/p99 latency, DB time, rows scanned, cache hit rate, worker queue depth, and job age.
+
+  ## Test Plan
+
+  - Create a large self-hosted benchmark fixture:
+      - 1 workspace
+      - 25 projects
+      - 250k+ work items
+      - labels, assignees, cycles, modules, links, attachments, and sub-issues
+
+  - Benchmark old and new APIs for:
+      - project work item list
+      - grouped board
+      - subgrouped board
+      - search/filter combinations
+      - work item detail
+      - bulk updates
+
+  - Acceptance targets:
+      - no offset pagination on hot list/board endpoints
+      - no per-page full table count
+      - no correlated count subqueries in main list queries
+      - common list/board queries use indexes and avoid sequential scans at target scale
+      - webhook backlog does not delay activity/notification queues
+      - permission tests pass for workspace members, project members, guests, API tokens, and public space access
+
+  - Add API contract tests for the new Go service and migration tests that compare old data to new read-model output.
+
+  ## Assumptions
+
+  - Go is the selected runtime for the hot-path rewrite.
+  - The API rewrite may break old internal response shapes if the frontend/service layer is updated with it.
+  - PostgreSQL remains the source of truth.
+  - Redis is cache only, not durable state.
+  - The first overhaul target is work item performance; live collaboration and document performance come after the work item API is
+    stable.
+
+  - The deployment target is a large self-hosted Plane installation, not a multi-tenant SaaS shard architecture.

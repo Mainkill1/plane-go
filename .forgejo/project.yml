@@ -1,0 +1,27 @@
+repository:
+  owner: main
+  name: Plane-DeepDive-Go
+  description: Plane.so Go conversion fork and performance overhaul branch.
+  visibility: private
+  default_branch: main
+  language: Go, TypeScript, Python
+  framework: Go net/http, React Router, Django REST Framework, Express, Hocuspocus, Celery, Turborepo
+  license: AGPL-3.0
+
+project:
+  id: ENG-2026-018
+  client: Internal
+  category: Engineering research
+  status: Go conversion fork
+  priority: High
+  lead_engineer: Codex
+
+upstream:
+  owner: main
+  name: Plane-DeepDive
+  url: http://127.0.0.1:3001/main/Plane-DeepDive
+
+documentation:
+  workspace: Engineering Projects
+  page: Plane-DeepDive
+  url: http://127.0.0.1:3000/p/q1yXiTlciR
